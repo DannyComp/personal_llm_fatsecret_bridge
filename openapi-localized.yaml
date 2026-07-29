@@ -1,0 +1,342 @@
+openapi: 3.1.0
+info:
+  title: Private FatSecret Meal Bridge (Localized)
+  version: 1.0.0
+  description: Localized FatSecret food search for accounts with Premier localization entitlement, plus preview and confirmed diary logging.
+servers:
+  - url: https://YOUR_VERCEL_DOMAIN
+security:
+  - bridgeApiKey: []
+paths:
+  /api/health:
+    get:
+      operationId: health
+      summary: Check whether the bridge is configured
+      security: []
+      x-openai-isConsequential: false
+      responses:
+        "200":
+          description: Bridge is ready
+          content:
+            application/json:
+              schema: { type: object }
+        "503":
+          description: Bridge is not fully configured
+          content:
+            application/json:
+              schema: { type: object }
+  /api/foods/search:
+    post:
+      operationId: searchFoods
+      summary: Search FatSecret in an entitled region and language
+      description: Use this before choosing a food. Never invent a food_id.
+      x-openai-isConsequential: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FoodSearchRequestLocalized"
+      responses:
+        "200":
+          description: Normalized food candidates
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [foods]
+                properties:
+                  foods:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/FoodCandidate"
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/foods/{foodId}:
+    get:
+      operationId: getFood
+      summary: Get exact localized servings for one FatSecret food
+      description: Use the returned serving_id exactly. Never invent one.
+      x-openai-isConsequential: false
+      parameters:
+        - in: path
+          name: foodId
+          required: true
+          schema: { type: string, pattern: "^[0-9]+$" }
+        - in: query
+          name: region
+          required: false
+          schema: { type: string, pattern: "^[A-Z]{2}$" }
+        - in: query
+          name: language
+          required: false
+          schema: { type: string, pattern: "^[a-z]{2}$" }
+      responses:
+        "200":
+          description: Normalized food and servings
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [food]
+                properties:
+                  food: { $ref: "#/components/schemas/FoodDetails" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/diary/preview:
+    post:
+      operationId: previewMeal
+      summary: Create one immutable whole-meal preview
+      description: Calculates entries and totals and returns a confirmation token valid for 30 minutes. This does not write to FatSecret.
+      x-openai-isConsequential: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PreviewRequestLocalized"
+      responses:
+        "200":
+          description: Whole-meal preview and confirmation token
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PreviewResponse" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/diary/commit:
+    post:
+      operationId: commitMeal
+      summary: Commit a previously previewed meal to FatSecret
+      description: Call only after explicit confirmation of the complete preview. Retries must reuse the same token.
+      x-openai-isConsequential: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirmation_token]
+              properties:
+                confirmation_token:
+                  type: string
+                  pattern: "^[A-Za-z0-9_-]{32,128}$"
+      responses:
+        "200":
+          description: Exact FatSecret food_entry.create-compatible result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CommitResponse" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    bridgeApiKey:
+      type: http
+      scheme: bearer
+      bearerFormat: API key
+  responses:
+    Error:
+      description: Safe bridge error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+  schemas:
+    Localization:
+      type: object
+      properties:
+        region: { type: string, pattern: "^[A-Z]{2}$" }
+        language: { type: string, pattern: "^[a-z]{2}$" }
+    FoodSearchRequestLocalized:
+      type: object
+      additionalProperties: false
+      required: [query]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 200 }
+        page_number: { type: integer, minimum: 0, maximum: 100, default: 0 }
+        max_results: { type: integer, minimum: 1, maximum: 50, default: 10 }
+        region: { type: string, pattern: "^[A-Z]{2}$" }
+        language: { type: string, pattern: "^[a-z]{2}$" }
+    FoodCandidate:
+      type: object
+      additionalProperties: false
+      required: [food_id, food_name, food_type, food_description, brand_name, food_url]
+      properties:
+        food_id: { type: string }
+        food_name: { type: string }
+        food_type: { type: [string, "null"] }
+        food_description: { type: [string, "null"] }
+        brand_name: { type: [string, "null"] }
+        food_url: { type: [string, "null"] }
+    Nutrients:
+      type: object
+      additionalProperties: false
+      required:
+        [calories, carbohydrate, protein, fat, saturated_fat, polyunsaturated_fat,
+         monounsaturated_fat, cholesterol, sodium, potassium, fiber, sugar,
+         vitamin_a, vitamin_c, calcium, iron]
+      properties:
+        calories: { type: [string, "null"] }
+        carbohydrate: { type: [string, "null"] }
+        protein: { type: [string, "null"] }
+        fat: { type: [string, "null"] }
+        saturated_fat: { type: [string, "null"] }
+        polyunsaturated_fat: { type: [string, "null"] }
+        monounsaturated_fat: { type: [string, "null"] }
+        cholesterol: { type: [string, "null"] }
+        sodium: { type: [string, "null"] }
+        potassium: { type: [string, "null"] }
+        fiber: { type: [string, "null"] }
+        sugar: { type: [string, "null"] }
+        vitamin_a: { type: [string, "null"] }
+        vitamin_c: { type: [string, "null"] }
+        calcium: { type: [string, "null"] }
+        iron: { type: [string, "null"] }
+    Serving:
+      type: object
+      additionalProperties: false
+      required:
+        [serving_id, serving_description, metric_serving_amount,
+         metric_serving_unit, number_of_units, measurement_description, nutrients]
+      properties:
+        serving_id: { type: string }
+        serving_description: { type: string }
+        metric_serving_amount: { type: [string, "null"] }
+        metric_serving_unit: { type: [string, "null"] }
+        number_of_units: { type: [string, "null"] }
+        measurement_description: { type: [string, "null"] }
+        nutrients: { $ref: "#/components/schemas/Nutrients" }
+    FoodDetails:
+      type: object
+      additionalProperties: false
+      required: [food_id, food_name, food_type, brand_name, servings]
+      properties:
+        food_id: { type: string }
+        food_name: { type: string }
+        food_type: { type: [string, "null"] }
+        brand_name: { type: [string, "null"] }
+        servings:
+          type: array
+          items: { $ref: "#/components/schemas/Serving" }
+    PreviewItemInput:
+      type: object
+      additionalProperties: false
+      required: [food_id, serving_id, number_of_units]
+      properties:
+        food_id: { type: string, pattern: "^[0-9]+$" }
+        serving_id: { type: string, pattern: "^[0-9]+$" }
+        number_of_units:
+          type: string
+          pattern: "^(?:0|[1-9][0-9]*)(?:\\.[0-9]{1,6})?$"
+        food_entry_name: { type: string, minLength: 1, maxLength: 255 }
+    PreviewRequestLocalized:
+      type: object
+      additionalProperties: false
+      required: [date, meal, items]
+      properties:
+        date: { type: string, format: date }
+        meal: { type: string, enum: [breakfast, lunch, dinner, other] }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 25
+          items: { $ref: "#/components/schemas/PreviewItemInput" }
+        region: { type: string, pattern: "^[A-Z]{2}$" }
+        language: { type: string, pattern: "^[a-z]{2}$" }
+    PreviewEntry:
+      type: object
+      additionalProperties: false
+      required: [food_name, food_entry_name, serving_description, number_of_units, nutrients]
+      properties:
+        food_name: { type: string }
+        food_entry_name: { type: string }
+        serving_description: { type: string }
+        number_of_units: { type: string }
+        nutrients: { $ref: "#/components/schemas/Nutrients" }
+    PreviewResponse:
+      type: object
+      additionalProperties: false
+      required: [confirmation_token, expires_at, preview]
+      properties:
+        confirmation_token: { type: string }
+        expires_at: { type: string, format: date-time }
+        preview:
+          type: object
+          additionalProperties: false
+          required: [date, date_int, meal, entries, totals]
+          properties:
+            date: { type: string, format: date }
+            date_int: { type: string }
+            meal: { type: string }
+            entries:
+              type: array
+              items: { $ref: "#/components/schemas/PreviewEntry" }
+            totals: { $ref: "#/components/schemas/Nutrients" }
+    CommitEntry:
+      type: object
+      additionalProperties: false
+      required:
+        [calcium, calories, carbohydrate, cholesterol, date_int, fat, fiber,
+         food_entry_description, food_entry_id, food_entry_name, food_id, iron,
+         meal, monounsaturated_fat, number_of_units, polyunsaturated_fat,
+         potassium, protein, saturated_fat, serving_id, sodium, sugar,
+         vitamin_a, vitamin_c]
+      properties:
+        calcium: { type: [string, "null"] }
+        calories: { type: [string, "null"] }
+        carbohydrate: { type: [string, "null"] }
+        cholesterol: { type: [string, "null"] }
+        date_int: { type: string }
+        fat: { type: [string, "null"] }
+        fiber: { type: [string, "null"] }
+        food_entry_description: { type: string }
+        food_entry_id: { type: string }
+        food_entry_name: { type: string }
+        food_id: { type: string }
+        iron: { type: [string, "null"] }
+        meal: { type: string }
+        monounsaturated_fat: { type: [string, "null"] }
+        number_of_units: { type: string }
+        polyunsaturated_fat: { type: [string, "null"] }
+        potassium: { type: [string, "null"] }
+        protein: { type: [string, "null"] }
+        saturated_fat: { type: [string, "null"] }
+        serving_id: { type: string }
+        sodium: { type: [string, "null"] }
+        sugar: { type: [string, "null"] }
+        vitamin_a: { type: [string, "null"] }
+        vitamin_c: { type: [string, "null"] }
+    CommitResponse:
+      type: object
+      additionalProperties: false
+      required: [food_entries]
+      properties:
+        food_entries:
+          type: object
+          additionalProperties: false
+          required: [food_entry]
+          properties:
+            food_entry:
+              type: array
+              items: { $ref: "#/components/schemas/CommitEntry" }
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, retryable]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            retryable: { type: boolean }

@@ -1,0 +1,33 @@
+{
+  "name": "fatsecret-gpt-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Private Custom GPT Action bridge for previewing and logging FatSecret meals.",
+  "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
+  "packageManager": "pnpm@11.9.0",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "validate:openapi": "tsx scripts/validate-openapi.ts",
+    "check": "pnpm typecheck && pnpm test && pnpm validate:openapi",
+    "fatsecret:authorize": "tsx --env-file=.env scripts/fatsecret-authorize.ts",
+    "fatsecret:smoke-search": "tsx --env-file=.env scripts/smoke-search.ts"
+  },
+  "dependencies": {
+    "@upstash/redis": "^1.35.3",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.16.5",
+    "@vercel/node": "^5.3.7",
+    "tsx": "^4.20.3",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4",
+    "yaml": "^2.8.0"
+  }
+}

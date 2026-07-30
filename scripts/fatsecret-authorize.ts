@@ -20,17 +20,41 @@ async function requestOAuth(
   signer: OAuth1Signer,
   oauthParameters: readonly (readonly [string, string])[]
 ): Promise<URLSearchParams> {
-  const { header } = signer.sign(method, url, [], oauthParameters);
-  const response = await fetch(url, {
+  const signed = signer.sign(method, url, [], oauthParameters);
+  const encodedOAuthParameters = new URLSearchParams();
+  for (const [key, value] of signed.oauthParameters) {
+    encodedOAuthParameters.append(key, value);
+  }
+  const requestUrl = method === "GET"
+    ? `${url}?${encodedOAuthParameters.toString()}`
+    : url;
+  const response = await fetch(requestUrl, {
     method,
     headers: {
-      Authorization: header,
-      Accept: "application/x-www-form-urlencoded"
-    }
+      Accept: "application/x-www-form-urlencoded",
+      ...(method === "POST"
+        ? { "Content-Type": "application/x-www-form-urlencoded" }
+        : {})
+    },
+    ...(method === "POST"
+      ? { body: encodedOAuthParameters.toString() }
+      : {})
   });
   const text = await response.text();
   if (!response.ok) {
-    throw new Error(`FatSecret OAuth failed with HTTP ${response.status}.`);
+    const errorParameters = new URLSearchParams(text);
+    const safeDetails = [
+      errorParameters.get("oauth_problem"),
+      errorParameters.get("oauth_problem_advice"),
+      errorParameters.get("error"),
+      errorParameters.get("error_description")
+    ].filter((value): value is string => Boolean(value));
+    const details = safeDetails.length > 0
+      ? `: ${safeDetails.join(" — ")}`
+      : "";
+    throw new Error(
+      `FatSecret OAuth failed with HTTP ${response.status} ${response.statusText}${details}.`
+    );
   }
   return new URLSearchParams(text);
 }
